@@ -61,15 +61,6 @@ interface BrowserSpeechRecognition {
 
 type SpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
 
-interface DocumentPictureInPictureApi {
-  window: Window | null;
-  requestWindow: (options?: {
-    width?: number;
-    height?: number;
-    disallowReturnToOpener?: boolean;
-  }) => Promise<Window>;
-}
-
 function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
   const win = window as unknown as {
@@ -77,14 +68,6 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
     webkitSpeechRecognition?: SpeechRecognitionConstructor;
   };
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
-function getDocumentPipApi(): DocumentPictureInPictureApi | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    documentPictureInPicture?: DocumentPictureInPictureApi;
-  };
-  return win.documentPictureInPicture ?? null;
 }
 
 function readFileAsAttachment(file: File): Promise<FloatingAttachment | null> {
@@ -158,7 +141,6 @@ interface AiFloatingOverlayProps {
 
 export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlayProps) {
   const [isMinimized, setIsMinimized] = useState(true);
-  const [isPinned, setIsPinned] = useState(false);
   const [inputMode, setInputMode] = useState<'text' | 'voice'>('text');
   const [messages, setMessages] = useState<FloatingMessage[]>([WELCOME_MSG]);
   const [textDraft, setTextDraft] = useState('');
@@ -172,10 +154,8 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
   const [interimTranscript, setInterimTranscript] = useState('');
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
-  // Arrastre por header & PiP
+  // Arrastre por header
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
-  const [pipContainer, setPipContainer] = useState<HTMLElement | null>(null);
-  const pipWindowRef = useRef<Window | null>(null);
 
   const dragStateRef = useRef<{
     dragging: boolean;
@@ -238,9 +218,6 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
   useEffect(() => {
     return () => {
       stopRecognition();
-      if (pipWindowRef.current && !pipWindowRef.current.closed) {
-        pipWindowRef.current.close();
-      }
     };
   }, [stopRecognition]);
 
@@ -502,50 +479,7 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
     setInputMode('text');
   };
 
-  const handlePinOrPip = async () => {
-    if (pipContainer && pipWindowRef.current && !pipWindowRef.current.closed) {
-      pipWindowRef.current.close();
-      setPipContainer(null);
-      setIsPinned(false);
-      return;
-    }
-
-    const pipApi = getDocumentPipApi();
-    if (pipApi) {
-      try {
-        const pipWin = await pipApi.requestWindow({ width: 412, height: 536 });
-        pipWindowRef.current = pipWin;
-        document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
-          pipWin.document.head.appendChild(el.cloneNode(true));
-        });
-        pipWin.document.body.style.margin = '0';
-        pipWin.document.body.style.background = '#131314';
-        const mount = pipWin.document.createElement('div');
-        mount.style.width = '100%';
-        mount.style.height = '100vh';
-        pipWin.document.body.appendChild(mount);
-        pipWin.addEventListener('pagehide', () => {
-          setPipContainer(null);
-          setIsPinned(false);
-          pipWindowRef.current = null;
-        });
-        setPipContainer(mount);
-        setIsPinned(true);
-        return;
-      } catch {
-        // Fallback a fijar posición en pantalla
-      }
-    }
-
-    setIsPinned((prev) => {
-      const next = !prev;
-      if (next) setDragOffset({ x: 0, y: 0 });
-      return next;
-    });
-  };
-
   const handleHeaderMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (isPinned || pipContainer) return;
     if ((e.target as HTMLElement).closest('button')) return;
     dragStateRef.current = {
       dragging: true,
@@ -556,8 +490,6 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
     };
   };
 
-  const isInPip = pipContainer !== null;
-  const effectiveMinimized = !isInPip && isMinimized;
   const hasSubmitContent = textDraft.trim().length > 0 || pendingImages.length > 0;
 
   const dialogNode = (
@@ -567,39 +499,25 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
       aria-modal={false}
       onDragOver={(e) => {
         e.preventDefault();
-        if (!effectiveMinimized) setIsDraggingImage(true);
+        if (!isMinimized) setIsDraggingImage(true);
       }}
       onDragLeave={() => setIsDraggingImage(false)}
       onDrop={handleDrop}
-      className={
-        isInPip
-          ? 'relative w-full h-full bg-[#131314] flex flex-col overflow-hidden select-none'
-          : `fixed z-[20050] flex flex-col rounded-[8px] border-0 shadow-[0_8px_24px_rgba(0,0,0,0.42)] overflow-hidden select-none inset-x-[12px] mx-auto w-auto max-w-[436px] bottom-[calc(12px+env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:mx-0 sm:right-[20px] sm:bottom-[20px] sm:w-[412px] ${
-              effectiveMinimized
-                ? 'h-[34px] bg-[#303030]'
-                : 'h-[min(548px,calc(100dvh-76px))] sm:h-[min(536px,calc(100vh-32px))] bg-[#131314]'
-            }`
-      }
-      style={
-        isInPip
-          ? {
-              width: '100%',
-              height: '100%',
-              fontFamily: FONT_STACK,
-              fontWeight: 450,
-              fontFeatureSettings: '"calt" 0',
-            }
-          : {
-              transform:
-                dragOffset.x !== 0 || dragOffset.y !== 0
-                  ? `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`
-                  : undefined,
-              contain: 'layout style paint',
-              fontFamily: FONT_STACK,
-              fontWeight: 450,
-              fontFeatureSettings: '"calt" 0',
-            }
-      }
+      className={`fixed z-[20050] flex flex-col rounded-[8px] border-0 shadow-[0_8px_24px_rgba(0,0,0,0.42)] overflow-hidden select-none inset-x-[12px] mx-auto w-auto max-w-[436px] bottom-[calc(12px+env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:mx-0 sm:right-[20px] sm:bottom-[20px] sm:w-[412px] ${
+        isMinimized
+          ? 'h-[34px] bg-[#303030]'
+          : 'h-[min(548px,calc(100dvh-76px))] sm:h-[min(536px,calc(100vh-32px))] bg-[#131314]'
+      }`}
+      style={{
+        transform:
+          dragOffset.x !== 0 || dragOffset.y !== 0
+            ? `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`
+            : undefined,
+        contain: 'layout style paint',
+        fontFamily: FONT_STACK,
+        fontWeight: 450,
+        fontFeatureSettings: '"calt" 0',
+      }}
     >
       <input
         ref={fileInputRef}
@@ -610,138 +528,91 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
         type="file"
       />
 
-      {!isInPip && (
+      <div
+        onMouseDown={handleHeaderMouseDown}
+        onDoubleClick={() => {
+          if (Date.now() - titleExpandedAtRef.current < 500) return;
+          setMoreMenuOpen(false);
+          setIsMinimized((prev) => !prev);
+        }}
+        className={`h-[34px] px-[10px] flex items-center justify-between shrink-0 cursor-grab active:cursor-grabbing ${
+          isMinimized ? 'bg-[#303030]' : 'bg-[#202124]'
+        }`}
+      >
         <div
-          onMouseDown={handleHeaderMouseDown}
-          onDoubleClick={() => {
-            if (Date.now() - titleExpandedAtRef.current < 500) return;
-            setMoreMenuOpen(false);
-            setIsMinimized((prev) => !prev);
+          onMouseDown={(event) => {
+            titlePressRef.current = { x: event.clientX, y: event.clientY };
           }}
-          className={`h-[34px] px-[10px] flex items-center justify-between shrink-0 cursor-grab active:cursor-grabbing ${
-            effectiveMinimized ? 'bg-[#303030]' : 'bg-[#202124]'
-          }`}
+          onClick={(event) => {
+            if (!isMinimized) return;
+            const press = titlePressRef.current;
+            const moved = press
+              ? Math.abs(event.clientX - press.x) > 4 || Math.abs(event.clientY - press.y) > 4
+              : false;
+            if (moved) return;
+            titleExpandedAtRef.current = Date.now();
+            setIsMinimized(false);
+          }}
+          onDoubleClick={(event) => {
+            if (Date.now() - titleExpandedAtRef.current < 500) {
+              event.stopPropagation();
+            }
+          }}
+          title={isMinimized ? 'Desplegar' : undefined}
+          className={`flex items-center gap-[8px] min-w-0 ${isMinimized ? 'cursor-pointer' : ''}`}
         >
-          <div
-            onMouseDown={(event) => {
-              titlePressRef.current = { x: event.clientX, y: event.clientY };
-            }}
-            onClick={(event) => {
-              if (!effectiveMinimized) return;
-              const press = titlePressRef.current;
-              const moved = press
-                ? Math.abs(event.clientX - press.x) > 4 || Math.abs(event.clientY - press.y) > 4
-                : false;
-              if (moved) return;
-              titleExpandedAtRef.current = Date.now();
-              setIsMinimized(false);
-            }}
-            onDoubleClick={(event) => {
-              if (Date.now() - titleExpandedAtRef.current < 500) {
-                event.stopPropagation();
-              }
-            }}
-            title={effectiveMinimized ? 'Desplegar' : undefined}
-            className={`flex items-center gap-[8px] min-w-0 ${effectiveMinimized ? 'cursor-pointer' : ''}`}
-          >
-            <span className="text-[12.5px] font-[450] text-[#E3E3E3] tracking-[0.005em] truncate">
-              Inteligencia Artificial
-            </span>
-          </div>
-
-          <div className="flex items-center gap-[6px] shrink-0">
-            {!effectiveMinimized && (
-              <div className="relative flex items-center group">
-                <button
-                  type="button"
-                  aria-label="Fijar en pantalla"
-                  onClick={() => {
-                    void handlePinOrPip();
-                  }}
-                  className={`border-0 p-[3px] rounded-[4px] flex items-center justify-center cursor-pointer ${
-                    isPinned
-                      ? 'bg-[#333537] text-[#A8C7FA]'
-                      : 'bg-[#202124] text-[#E3E3E3] hover:bg-[#333537]'
-                  }`}
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 16 16"
-                    aria-hidden="true"
-                    className="w-[16px] h-[16px] block shrink-0"
-                    fill="none"
-                  >
-                    <path
-                      fill="currentColor"
-                      d="M7 13H13V3H3V9H1V3A2 2 0 0 1 3 1H13A2 2 0 0 1 15 3V13A2 2 0 0 1 13 15H7Z"
-                    />
-                    <path
-                      d="M8 5V8H11M8 8L11 5"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <rect x="1" y="10" width="5" height="5" rx="1" fill="currentColor" />
-                  </svg>
-                </button>
-                <div
-                  role="tooltip"
-                  className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute top-full right-0 mt-[6px] z-30 whitespace-nowrap border-0 rounded-full bg-[#333537] px-[10px] py-[4px] text-[11px] leading-[14px] font-[450] text-white shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
-                >
-                  Fijar en pantalla
-                </div>
-              </div>
-            )}
-
-            {effectiveMinimized ? (
-              <button
-                type="button"
-                title="Maximizar"
-                aria-label="Maximizar Inteligencia Artificial"
-                onClick={() => setIsMinimized(false)}
-                className="border-0 bg-[#303030] p-[3px] rounded-[4px] text-[#E3E3E3] hover:bg-[#424242] flex items-center justify-center cursor-pointer"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  className="w-[16px] h-[16px]"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 15l6-6 6 6" />
-                </svg>
-              </button>
-            ) : (
-              <button
-                type="button"
-                title="Minimizar"
-                aria-label="Minimizar Inteligencia Artificial"
-                onClick={() => {
-                  setMoreMenuOpen(false);
-                  setIsMinimized(true);
-                }}
-                className="border-0 bg-[#202124] p-[3px] rounded-[4px] text-[#E3E3E3] hover:bg-[#333537] flex items-center justify-center cursor-pointer"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  className="w-[16px] h-[16px]"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            )}
-          </div>
+          <span className="text-[12.5px] font-[450] text-[#E3E3E3] tracking-[0.005em] truncate">
+            Inteligencia Artificial
+          </span>
         </div>
-      )}
 
-      {!effectiveMinimized && (
+        <div className="flex items-center gap-[6px] shrink-0">
+          {isMinimized ? (
+            <button
+              type="button"
+              title="Maximizar"
+              aria-label="Maximizar Inteligencia Artificial"
+              onClick={() => setIsMinimized(false)}
+              className="border-0 bg-[#303030] p-[3px] rounded-[4px] text-[#E3E3E3] hover:bg-[#424242] flex items-center justify-center cursor-pointer"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className="w-[16px] h-[16px]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 15l6-6 6 6" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              type="button"
+              title="Minimizar"
+              aria-label="Minimizar Inteligencia Artificial"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setIsMinimized(true);
+              }}
+              className="border-0 bg-[#202124] p-[3px] rounded-[4px] text-[#E3E3E3] hover:bg-[#333537] flex items-center justify-center cursor-pointer"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className="w-[16px] h-[16px]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!isMinimized && (
         <>
           {isDraggingImage && (
             <div className="pointer-events-none absolute inset-x-0 top-[34px] bottom-0 z-20 flex items-center justify-center bg-[#131314]/85 border-2 border-dashed border-[#A8C7FA] m-2 rounded-[10px] text-[12.5px] text-[#A8C7FA]">
@@ -1009,22 +880,20 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
               </div>
             )}
 
-            {!isInPip && (
-              <svg
-                viewBox="0 0 12 12"
-                aria-hidden="true"
-                className="pointer-events-none absolute left-[4px] bottom-[4px] w-[12px] h-[12px] text-[#747775]"
-                fill="none"
-              >
-                <line x1="2" y1="3" x2="9" y2="10" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
-                <line x1="2" y1="7" x2="5" y2="10" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
-              </svg>
-            )}
+            <svg
+              viewBox="0 0 12 12"
+              aria-hidden="true"
+              className="pointer-events-none absolute left-[4px] bottom-[4px] w-[12px] h-[12px] text-[#747775]"
+              fill="none"
+            >
+              <line x1="2" y1="3" x2="9" y2="10" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+              <line x1="2" y1="7" x2="5" y2="10" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+            </svg>
           </div>
         </>
       )}
     </div>
   );
 
-  return createPortal(dialogNode, pipContainer ?? document.body);
+  return createPortal(dialogNode, document.body);
 }
