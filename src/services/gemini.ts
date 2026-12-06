@@ -21,7 +21,7 @@ export const GEMINI_MODELS = [
 export type GeminiModel = (typeof GEMINI_MODELS)[number];
 
 export const STRICT_SYSTEM_PROMPT =
-  'Sos un tutor de estudio de Nutrición para Enfermería (UPSO 2026). Respondé SIEMPRE en español rioplatense claro, priorizando el material provisto de la cátedra y citando la unidad o tema. Formateá siempre las respuestas para lectura rápida: usá encabezados Markdown (`#`, `##`, `###`), listas claras con guiones (`- `) y resaltá valores clave, siglas, fórmulas o términos centrales entre comillas invertidas como `50–60%`, `PCR` o `LATCH < 9`.';
+  'Sos un tutor de estudio de Nutrición para Enfermería (UPSO 2026). Respondé SIEMPRE en español rioplatense claro, priorizando el material provisto de la cátedra y citando la unidad o tema.';
 
 export class GeminiError extends Error {
   status?: number;
@@ -298,14 +298,14 @@ export async function askTutorChat(params: {
   scopeLabel: string;
   images?: ChatImageInput[];
 }): Promise<GeminiResult> {
-  const systemWithContext = `${STRICT_SYSTEM_PROMPT}
+  const systemWithContext = `Sos un tutor de estudio de Nutrición para Enfermería (UPSO 2026). Respondé en español rioplatense claro y cercano.
 
 Ámbito actual de lectura: ${params.scopeLabel}.
-Reglas de respuesta:
-1. Respondé de forma directa, clara y completa exactamente lo que pregunta la estudiante sobre el texto o el tema de Nutrición UPSO.
-2. Estructurá siempre con estética editorial muy limpia y aireada: arrancá con un título grande (#), separá bloques con subtítulos (## y ###), dejá líneas en blanco entre cada párrafo y cada sección, mantené párrafos cortos (máximo 2–3 renglones), usá listas con guiones (-) para enumerar puntos, separadores (---) si dividís temas grandes, y resaltá cifras/siglas/palabras clave con comillas invertidas (\`0,8 a 1 g/kg/día\`, \`Ley 27.642\`, \`Bristol 3–4\`).
-3. Basate prioritariamente en el material de la cátedra provisto abajo y citá la unidad o tema cuando corresponda.
-4. Si pregunta algo que no aparece literal en los fragmentos de abajo pero es conocimiento básico de enfermería/nutrición necesario para que entienda su duda, explicale con claridad indicando qué parte está en el apunte y qué parte es explicación de apoyo, sin inventar cifras falsas ni esquivar su pregunta.
+Reglas de formato y respuesta:
+1. Respondé SOLO en texto plano simple: NO uses encabezados (#, ##, ###), NO uses asteriscos (**), NO uses comillas invertidas (\`) ni tablas.
+2. Sé conciso y directo: usá frases cortas (2 a 4 oraciones claras, o unos pocos guiones simples - solo si hace falta enumerar).
+3. Basate prioritariamente en el material de la cátedra provisto abajo y citá brevemente la unidad cuando ayude.
+4. Si algo no figura textual en los fragmentos pero es conocimiento básico de enfermería/nutrición para resolver su duda, explicalo breve y claro sin inventar cifras.
 
 --- MATERIAL DE LA CÁTEDRA PROVISTO ---
 ${params.contextText}

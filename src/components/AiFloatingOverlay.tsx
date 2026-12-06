@@ -12,7 +12,6 @@ import { createPortal } from 'react-dom';
 import { askTutorChat, GeminiError, type ChatImageInput } from '../services/gemini';
 import type { ChatMensaje, GuiaNutricionData, Tema, Unidad } from '../types/nutricion';
 import { buildContextForChat } from '../utils/search';
-import { RichMarkdown } from './RichMarkdown';
 
 export interface ActiveStudyContext {
   unidad: Unidad;
@@ -134,10 +133,22 @@ function speakSpanishReply(text: string) {
 const FONT_STACK =
   'Inter, -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 
+function toCleanPlainText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/```[^\n]*\n?|```/g, ''))
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 const WELCOME_MSG: FloatingMessage = {
   id: 'welcome',
   role: 'assistant',
-  text: 'Listo para ayudarte con tus apuntes de `Nutrición UPSO`, fórmulas clínicas o dudas del parcial. ¿Qué vemos?',
+  text: 'Listo para ayudarte con los apuntes de Nutrición UPSO, fórmulas o dudas del parcial. ¿Qué vemos?',
 };
 
 interface AiFloatingOverlayProps {
@@ -299,7 +310,7 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
           {
             id: `ast-${Date.now()}`,
             role: 'assistant',
-            text: res.text,
+            text: toCleanPlainText(res.text),
           },
         ]);
 
@@ -766,13 +777,13 @@ export function AiFloatingOverlay({ guiaData, activeContext }: AiFloatingOverlay
                   </div>
                 ) : (
                   <div key={item.id} className="flex flex-col gap-[6px]">
-                    {item.error ? (
-                      <div className="text-[12.5px] leading-[1.55] text-[#f6aea9] whitespace-pre-wrap">
-                        {item.text}
-                      </div>
-                    ) : (
-                      <RichMarkdown content={item.text || ''} variant="dark" />
-                    )}
+                    <div
+                      className={`text-[12.5px] leading-[1.55] whitespace-pre-wrap ${
+                        item.error ? 'text-[#f6aea9]' : 'text-[#CECECE]'
+                      }`}
+                    >
+                      {item.text}
+                    </div>
                   </div>
                 ),
               )}
